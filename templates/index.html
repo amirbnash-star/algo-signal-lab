@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Algo Signal Lab</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background: #080812;
+      font-family: 'Courier New', Courier, monospace;
+      color: #c0caf5;
+      min-height: 100vh;
+    }
+    /* Cards */
+    .card {
+      background: #0d0d1f;
+      border: 1px solid #1a1a35;
+      border-radius: 10px;
+    }
+    /* Glow effects for signal card */
+    .glow-green { box-shadow: 0 0 28px rgba(158,206,106,0.25), inset 0 0 28px rgba(158,206,106,0.05); }
+    .glow-red   { box-shadow: 0 0 28px rgba(247,118,142,0.25), inset 0 0 28px rgba(247,118,142,0.05); }
+    .glow-gray  { box-shadow: 0 0 14px rgba(100,100,140,0.15); }
+
+    /* Spinner */
+    .spinner {
+      border: 2.5px solid #1a1a35;
+      border-top-color: #7aa2f7;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Input focus ring */
+    input:focus { outline: none; border-color: #7aa2f7; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Ticker quick-pick */
+    .tick-btn {
+      font-size: 11px;
+      padding: 3px 10px;
+      border: 1px solid #1a1a35;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s;
+      background: transparent;
+      color: #4b5563;
+    }
+    .tick-btn:hover { border-color: #7aa2f7; color: #7aa2f7; }
+
+    /* Metric card value */
+    .metric-val { font-size: 1.4rem; font-weight: 800; letter-spacing: -0.02em; }
+
+    /* Signal badge */
+    .sig-badge { font-size: 2rem; font-weight: 900; letter-spacing: 0.15em; }
+
+    /* Table rows */
+    .trade-row:hover { background: #111128; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #0d0d1f; }
+    ::-webkit-scrollbar-thumb { background: #1a1a35; border-radius: 3px; }
+
+    /* Progress bar */
+    .progress-bar {
+      height: 3px;
+      background: linear-gradient(90deg, #7aa2f7, #bb9af7);
+      border-radius: 2px;
+      animation: progress 20s linear forwards;
+      width: 0%;
+    }
+    @keyframes progress { to { width: 100%; } }
+
+    /* Condition row */
+    .cond-pass { color: #9ece6a; }
+    .cond-fail { color: #f7768e; opacity: 0.55; }
+
+    canvas { max-height: 260px !important; }
+  </style>
+</head>
+<body class="p-4 md:p-6">
+<div class="max-w-screen-xl mx-auto">
+
+  <!-- ── Tab bar ──────────────────────────────────────────────────────────── -->
+  .tab-btn { padding:6px 18px; font-size:11px; letter-spacing:.08em; border-bottom:2px solid transparent; cursor:pointer; transition:color .15s,border-color .15s; color:#4b5563; background:transparent; border-top:none; border-left:none; border-right:none; }
+  .tab-btn.active { color:#7aa2f7; border-bottom-color:#7aa2f7; }
+  .tab-btn:hover:not(.active) { color:#c0caf5; }
+  .sortable th { cursor:pointer; user-select:none; }
+  .sortable th:hover { color:#7aa2f7; }
+  .cmp-row:hover { background:#111128; }
+  </style>
+  <!-- ── Tabs ─────────────────────────────────────────────────────────────── -->
+  <div class="flex gap-1 mb-4 border-b border-[#1a1a35]">
+    <button class="tab-btn active" onclick="switchTab('analyze',this)">▶ ANALYZE</button>
+    <button class="tab-btn"        onclick="switchTab('compare',this)">⚖ COMPARE STOCKS</button>
+    <button class="tab-btn"        onclick="switchTab('validate',this)">✓ DATA VALIDATION</button>
+  </div>
+  <div id="tab-analyze">
+  <!-- ── Header ────────────────────────────────────────────────────────────── -->
+  <div class="flex items-center justify-between mb-5">
+    <div>
+      <div class="flex items-center gap-3">
+        <span class="text-2xl font-black text-[#7aa2f7] tracking-tight">⚡ ALGO SIGNAL LAB</span>
+        <span id="live-dot" class="hidden text-[10px] px-2 py-0.5 rounded-full border border-[#9ece6a] text-[#9ece6a]">LIVE</span>
+      </div>
+      <p class="text-[11px] text-[#4b5563] mt-0.5">Intraday Mean-Reversion · 5-min bars · Z-Score + VWAP + Bollinger Bands + ADX Trend Filter</p>
+    </div>
+    <div id="vix-pill" class="hidden card px-3 py-1.5 text-xs">
+      VIX <span id="vix-num" class="font-bold ml-1">—</span>
+      <span id="regime-txt" class="ml-2 text-[11px]"></span>
+    </div>
+  </div>
+
+  <!-- ── Control Panel ─────────────────────────────────────────────────────── -->
+  <div class="card p-4 mb-4">
+    <div class="flex flex-wrap gap-3 items-end">
+
+      <!-- Ticker -->
+      <div class="flex-1" style="min-width:160px">
+        <label class="text-[10px] text-[#4b5563] tracking-widest block mb-1">SYMBOL</label>
+        <input id="sym" type="text" value="SPY" maxlength="12"
+          class="w-full bg-[#080812] border border-[#1a1a35] rounded-md px-3 py-2 text-[#7dcfff] font-black text-xl uppercase tracking-widest"
+          onkeydown="if(event.key==='Enter') go()" />
+      </div>
+
+      <!-- Equity -->
+      <div>
+        <label class="text-[10px] text-[#4b5563] tracking-widest block mb-1">EQUITY ($)</label>
+        <input id="eq" type="number" value="100000" step="5000" min="1000"
+          class="w-36 bg-[#080812] border border-[#1a1a35] rounded-md px-3 py-2 text-[#c0caf5]" />
+      </div>
+
+      <!-- VIX cap -->
+      <div>
+        <label class="text-[10px] text-[#4b5563] tracking-widest block mb-1">VIX CAP</label>
+        <input id="vix" type="number" value="25" step="1" min="10" max="80"
+          class="w-24 bg-[#080812] border border-[#1a1a35] rounded-md px-3 py-2 text-[#c0caf5]" />
+      </div>
+
+      <!-- Button -->
+      <button id="go-btn" onclick="go()"
+        class="flex items-center gap-2 bg-[#7aa2f7] hover:bg-[#5d8fef] text-black font-black px-6 py-2 rounded-md transition-colors text-sm">
+        <div id="go-spin" class="spinner hidden" style="width:16px;height:16px"></div>
+        <span id="go-txt">▶ ANALYZE</span>
+      </button>
+    </div>
+
+    <!-- Quick picks -->
+    <div class="mt-3 flex flex-wrap gap-2 items-center">
+      <span class="text-[10px] text-[#333355]">QUICK:</span>
+      <div id="qpicks"></div>
+    </div>
+
+    <!-- Progress bar (hidden when idle) -->
+    <div id="prog-wrap" class="hidden mt-3">
+      <div class="progress-bar" id="prog-bar"></div>
+      <p class="text-[10px] text-[#4b5563] mt-1" id="prog-msg">Fetching data and running backtest…</p>
+    </div>
+  </div>
+
+  <!-- ── Error Banner ───────────────────────────────────────────────────────── -->
+  <div id="err-box" class="hidden card p-4 mb-4 border border-[#f7768e] border-opacity-40 text-[#f7768e] text-sm">
+    ⚠ <span id="err-msg"></span>
+  </div>
+
+  <!-- ── Results (hidden until data arrives) ───────────────────────────────── -->
+  <div id="results" class="hidden">
+
+    <!-- Row 1: Signal card + Gauges + Conditions -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+
+      <!-- Signal Badge -->
+      <div id="sig-card" class="card glow-gray p-5 flex flex-col items-center justify-center text-center">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-2">CURRENT SIGNAL</div>
+        <div id="sig-lbl" class="sig-badge text-[#4b5563]">FLAT —</div>
+        <div class="text-[11px] text-[#4b5563] mt-2" id="sig-ts"></div>
+        <div class="mt-3 space-y-1 text-sm text-center">
+          <div><span class="text-[#4b5563]">Close</span> <span id="p-close" class="text-white font-bold ml-1">—</span></div>
+          <div><span class="text-[#4b5563]">VWAP</span>  <span id="p-vwap"  class="font-bold ml-1">—</span></div>
+          <div><span class="text-[#4b5563]">ATR-14</span> <span id="p-atr"  class="text-[#e0af68] font-bold ml-1">—</span></div>
+        </div>
+      </div>
+
+      <!-- Factor Gauges -->
+      <div class="card p-4">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-3">INDICATOR READINGS</div>
+        <div class="space-y-3 text-sm">
+          <div class="flex justify-between">
+            <span class="text-[#4b5563]">Z-Score (20-bar)</span>
+            <span id="g-z"   class="font-bold text-lg">—</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#4b5563]">Bollinger %B</span>
+            <span id="g-bb"  class="font-bold">—</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#4b5563]">VWAP deviation</span>
+            <span id="g-vd"  class="font-bold">—</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#4b5563]">RSI-14</span>
+            <span id="g-rsi" class="font-bold">—</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#4b5563]">Volume score</span>
+            <span id="g-vol" class="font-bold">—</span>
+          </div>
+          <div class="flex justify-between border-t border-[#1a1a35] pt-2 mt-1">
+            <span class="text-[#4b5563]">ADX-14 <span class="text-[9px]">(trend strength)</span></span>
+            <span id="g-adx" class="font-bold">—</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#4b5563]">Trend EMA-50</span>
+            <span id="g-tema" class="font-bold text-[#e0af68]">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Entry Conditions Checklist -->
+      <div class="card p-4 overflow-y-auto" style="max-height:260px">
+        <div class="text-[10px] text-[#9ece6a] tracking-widest mb-2">LONG ENTRY CONDITIONS</div>
+        <div id="cond-long"  class="space-y-1 text-xs mb-3"></div>
+        <div class="text-[10px] text-[#f7768e] tracking-widest mb-2">SHORT ENTRY CONDITIONS</div>
+        <div id="cond-short" class="space-y-1 text-xs"></div>
+      </div>
+    </div>
+
+    <!-- Row 2: Metrics Grid -->
+    <div id="metrics" class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-4"></div>
+
+    <!-- Row 3: Equity + Price charts -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
+      <div class="card p-4">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-2">EQUITY CURVE — 59-day backtest (with costs & slippage)</div>
+        <canvas id="eqChart"></canvas>
+      </div>
+      <div class="card p-4">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-2">PRICE · VWAP · BOLLINGER BANDS (last 800 bars)</div>
+        <canvas id="priceChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Row 4: Z-Score + RSI + ADX -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-4">
+      <div class="card p-4">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-2">Z-SCORE · entry fires when |z| &gt; 2.5</div>
+        <canvas id="zChart"></canvas>
+      </div>
+      <div class="card p-4">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-2">RSI-14 · overbought/oversold confirmation</div>
+        <canvas id="rsiChart"></canvas>
+      </div>
+      <div class="card p-4">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-2">ADX-14 · trend strength · entries blocked when &gt; 25</div>
+        <canvas id="adxChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Row 5: Trade Log -->
+    <div class="card p-4 mb-6">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-[10px] text-[#4b5563] tracking-widest">CLOSED TRADE LOG</div>
+        <div id="trade-summary" class="text-[11px] text-[#4b5563]"></div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs">
+          <thead>
+            <tr class="text-[#333355] border-b border-[#1a1a35]">
+              <th class="text-left py-2 pr-4 font-normal">TIMESTAMP</th>
+              <th class="text-left py-2 pr-4 font-normal">TYPE</th>
+              <th class="text-left py-2 pr-4 font-normal">DIR</th>
+              <th class="text-right py-2 pr-4 font-normal">ENTRY</th>
+              <th class="text-right py-2 pr-4 font-normal">EXIT</th>
+              <th class="text-right py-2 pr-4 font-normal">SHARES</th>
+              <th class="text-right py-2 font-normal">P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody id="trade-body"></tbody>
+        </table>
+        <div id="no-trades" class="text-[#333355] text-xs text-center py-6 hidden">No closed trades in this backtest window</div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <p class="text-center text-[10px] text-[#1a1a35] mb-4">
+      For educational &amp; research purposes only. Not financial advice. Past backtest results do not guarantee future performance.
+    </p>
+  </div><!-- /results -->
+  </div><!-- /tab-analyze -->
+
+  <!-- ══════════════════════════════════════════════════════════════════════════
+       COMPARE TAB
+  ═══════════════════════════════════════════════════════════════════════════ -->
+  <div id="tab-compare" class="hidden">
+
+    <div class="card p-4 mb-4">
+      <div class="flex flex-wrap gap-3 items-end">
+        <div class="flex-1" style="min-width:300px">
+          <label class="text-[10px] text-[#4b5563] tracking-widest block mb-1">SYMBOLS (comma-separated, max 15)</label>
+          <input id="cmp-syms" type="text" value="SPY,QQQ,AAPL,NVDA,TSLA,MSFT,GLD,TLT,XOM,JPM"
+            class="w-full bg-[#080812] border border-[#1a1a35] rounded-md px-3 py-2 text-[#7dcfff] font-bold text-sm uppercase tracking-wider"
+            onkeydown="if(event.key==='Enter') runCompare()" />
+        </div>
+        <div>
+          <label class="text-[10px] text-[#4b5563] tracking-widest block mb-1">EQUITY ($)</label>
+          <input id="cmp-eq" type="number" value="100000" step="5000"
+            class="w-32 bg-[#080812] border border-[#1a1a35] rounded-md px-3 py-2 text-[#c0caf5]" />
+        </div>
+        <div>
+          <label class="text-[10px] text-[#4b5563] tracking-widest block mb-1">VIX CAP</label>
+          <input id="cmp-vix" type="number" value="25" step="1"
+            class="w-20 bg-[#080812] border border-[#1a1a35] rounded-md px-3 py-2 text-[#c0caf5]" />
+        </div>
+        <button id="cmp-btn" onclick="runCompare()"
+          class="flex items-center gap-2 bg-[#7aa2f7] hover:bg-[#5d8fef] text-black font-black px-6 py-2 rounded-md text-sm">
+          <div id="cmp-spin" class="spinner hidden" style="width:16px;height:16px"></div>
+          <span id="cmp-txt">⚖ RUN COMPARISON</span>
+        </button>
+      </div>
+      <div id="cmp-prog" class="hidden mt-3">
+        <div class="progress-bar"></div>
+        <p class="text-[10px] text-[#4b5563] mt-1">Running backtests in parallel — this takes ~20–40 seconds…</p>
+      </div>
+    </div>
+
+    <div id="cmp-err" class="hidden card p-4 mb-4 border border-[#f7768e] border-opacity-40 text-[#f7768e] text-sm mb-4">
+      ⚠ <span id="cmp-err-msg"></span>
+    </div>
+
+    <!-- Comparison table -->
+    <div id="cmp-results" class="hidden">
+      <div class="card p-4 mb-4">
+        <div class="flex items-center justify-between mb-3">
+          <div class="text-[10px] text-[#4b5563] tracking-widest">STRATEGY PERFORMANCE COMPARISON · 59-day backtest · 0.1% commission + 0.05% slippage</div>
+          <div class="text-[10px] text-[#4b5563]">Click column header to sort</div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sortable" id="cmp-table">
+            <thead>
+              <tr class="text-[#333355] border-b border-[#1a1a35]">
+                <th class="text-left py-2 pr-3 font-normal" onclick="sortTable('symbol')">SYMBOL ↕</th>
+                <th class="text-center py-2 pr-3 font-normal">SIGNAL</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('close')">CLOSE ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('price_chg_pct')">59D MOVE ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('total_return')">STRAT RET ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('sharpe')">SHARPE ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('max_dd')">MAX DD ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('win_rate')">WIN% ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('profit_factor')">P.FACTOR ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('total_trades')">TRADES ↕</th>
+                <th class="text-right py-2 pr-3 font-normal" onclick="sortTable('zscore')">Z-SCORE ↕</th>
+                <th class="text-left py-2 font-normal">DATA RANGE</th>
+              </tr>
+            </thead>
+            <tbody id="cmp-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Mini bar chart: Sharpe ratios -->
+      <div class="card p-4 mb-4">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-3">SHARPE RATIO RANKING</div>
+        <canvas id="sharpeChart" style="max-height:200px!important"></canvas>
+      </div>
+
+      <!-- Mini bar chart: Total returns -->
+      <div class="card p-4 mb-6">
+        <div class="text-[10px] text-[#4b5563] tracking-widest mb-3">STRATEGY RETURN vs 59-DAY ASSET MOVE</div>
+        <canvas id="retChart" style="max-height:200px!important"></canvas>
+      </div>
+    </div>
+  </div><!-- /tab-compare -->
+
+  <!-- ══════════════════════════════════════════════════════════════════════════
+       VALIDATE TAB
+  ═══════════════════════════════════════════════════════════════════════════ -->
+  <div id="tab-validate" class="hidden">
+
+    <div class="card p-4 mb-4">
+      <div class="flex flex-wrap gap-3 items-end">
+        <div class="flex-1" style="min-width:300px">
+          <label class="text-[10px] text-[#4b5563] tracking-widest block mb-1">SYMBOLS TO VALIDATE</label>
+          <input id="val-syms" type="text" value="SPY,QQQ,AAPL,NVDA,TSLA,MSFT,GLD,TLT,XOM,JPM"
+            class="w-full bg-[#080812] border border-[#1a1a35] rounded-md px-3 py-2 text-[#7dcfff] font-bold text-sm uppercase"
+            onkeydown="if(event.key==='Enter') runValidate()" />
+        </div>
+        <button id="val-btn" onclick="runValidate()"
+          class="flex items-center gap-2 bg-[#9ece6a] hover:bg-[#7ab34f] text-black font-black px-6 py-2 rounded-md text-sm">
+          <div id="val-spin" class="spinner hidden" style="width:16px;height:16px;border-top-color:black"></div>
+          <span id="val-txt">✓ VALIDATE DATA</span>
+        </button>
+      </div>
+      <p class="text-[11px] text-[#4b5563] mt-3">
+        Independently re-fetches the latest 5-min bar directly from Yahoo Finance for each symbol and shows OHLCV in full.
+        Cross-check these prices against <a href="https://finance.yahoo.com" target="_blank" class="text-[#7aa2f7] underline">finance.yahoo.com</a>,
+        <a href="https://www.tradingview.com" target="_blank" class="text-[#7aa2f7] underline">TradingView</a>, or Google Finance to confirm data integrity.
+      </p>
+    </div>
+
+    <div id="val-results" class="hidden">
+      <div class="card p-4 mb-4">
+        <div class="flex items-center justify-between mb-3">
+          <div class="text-[10px] text-[#4b5563] tracking-widest">LATEST BAR · SOURCE: YAHOO FINANCE (yfinance library)</div>
+          <a id="val-yf-link" href="https://finance.yahoo.com" target="_blank"
+            class="text-[10px] text-[#7aa2f7] underline">Open Yahoo Finance ↗</a>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead>
+              <tr class="text-[#333355] border-b border-[#1a1a35]">
+                <th class="text-left py-2 pr-4 font-normal">SYMBOL</th>
+                <th class="text-left py-2 pr-4 font-normal">TIMESTAMP (ET)</th>
+                <th class="text-right py-2 pr-4 font-normal">OPEN</th>
+                <th class="text-right py-2 pr-4 font-normal">HIGH</th>
+                <th class="text-right py-2 pr-4 font-normal">LOW</th>
+                <th class="text-right py-2 pr-4 font-normal">CLOSE</th>
+                <th class="text-right py-2 pr-4 font-normal">VOLUME</th>
+                <th class="text-left py-2 font-normal">STATUS</th>
+              </tr>
+            </thead>
+            <tbody id="val-body"></tbody>
+          </table>
+        </div>
+        <p class="text-[10px] text-[#333355] mt-4">
+          ℹ Data is delayed ~15 min during market hours per Yahoo Finance standard. Prices shown are the most recent completed 5-minute bar.
+          Verify by searching the ticker on Yahoo Finance or TradingView and comparing the last candle on the 5-minute chart.
+        </p>
+      </div>
+    </div>
+  </div><!-- /tab-validate -->
+
+</div><!-- /container -->
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════════
+//  Configuration
+// ═══════════════════════════════════════════════════════════════════════════════
+const TICKERS = [
+  'SPY','QQQ','GLD','GC=F','AAPL','NVDA','TSLA','MSFT',
+  'AMZN','META','GOOGL','SLV','GDX','BTC-USD','CL=F','TLT'
+];
+
+// ── Quick-pick buttons ────────────────────────────────────────────────────────
+document.getElementById('qpicks').innerHTML = TICKERS.map(t =>
+  `<button class="tick-btn" onclick="pick('${t}')">${t}</button>`
+).join(' ');
+
+function pick(t) {
+  document.getElementById('sym').value = t;
+  go();
+}
+
+// ── Chart registry (destroy before recreate) ──────────────────────────────────
+const CH = {};
+function mkChart(id, cfg) {
+  if (CH[id]) CH[id].destroy();
+  CH[id] = new Chart(document.getElementById(id).getContext('2d'), cfg);
+}
+
+// ── Shared Chart defaults ─────────────────────────────────────────────────────
+const BASE = {
+  responsive: true,
+  maintainAspectRatio: true,
+  animation: false,
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#0d0d1f',
+      borderColor: '#1a1a35',
+      borderWidth: 1,
+      titleColor: '#7aa2f7',
+      bodyColor: '#c0caf5',
+    }
+  },
+  scales: {
+    x: {
+      ticks: { color:'#333355', maxTicksLimit:8, font:{size:9,family:'Courier New'} },
+      grid:  { color:'#111128' },
+    },
+    y: {
+      ticks: { color:'#333355', font:{size:9,family:'Courier New'} },
+      grid:  { color:'#111128' },
+      position: 'right',
+    }
+  }
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  Main entry — run analysis
+// ═══════════════════════════════════════════════════════════════════════════════
+async function go() {
+  const symbol = document.getElementById('sym').value.toUpperCase().trim();
+  const equity = parseFloat(document.getElementById('eq').value)  || 100000;
+  const vixCap = parseFloat(document.getElementById('vix').value) || 25;
+  if (!symbol) return;
+
+  // Loading UI
+  setLoading(true);
+  document.getElementById('err-box').classList.add('hidden');
+  document.getElementById('results').classList.add('hidden');
+
+  // Reset progress bar
+  const pw = document.getElementById('prog-wrap');
+  const pb = document.getElementById('prog-bar');
+  pw.classList.remove('hidden');
+  pb.style.animation = 'none'; pb.offsetHeight; // reflow
+  pb.style.animation = '';
+
+  try {
+    const res  = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, equity, vix_threshold: vixCap }),
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'Server error');
+    render(json.data);
+  } catch(e) {
+    document.getElementById('err-msg').textContent = e.message;
+    document.getElementById('err-box').classList.remove('hidden');
+  } finally {
+    setLoading(false);
+    pw.classList.add('hidden');
+  }
+}
+
+function setLoading(on) {
+  document.getElementById('go-btn').disabled = on;
+  document.getElementById('go-spin').classList.toggle('hidden', !on);
+  document.getElementById('go-txt').textContent = on ? 'LOADING…' : '▶ ANALYZE';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  Render all panels
+// ═══════════════════════════════════════════════════════════════════════════════
+function render(d) {
+  renderSignal(d);
+  renderConditions(d);
+  if (d.metrics)      renderMetrics(d.metrics);
+  if (d.equity_curve) renderEquityChart(d.equity_curve);
+  if (d.chart)        { renderPriceChart(d.chart); renderZChart(d.chart); renderRsiChart(d.chart); renderAdxChart(d.chart); }
+  renderTrades(d.trades || []);
+  renderVix(d);
+  document.getElementById('results').classList.remove('hidden');
+  document.getElementById('live-dot').classList.remove('hidden');
+}
+
+// ── Signal Badge ──────────────────────────────────────────────────────────────
+function renderSignal(d) {
+  const CFG = {
+    LONG:  { txt:'LONG  ▲', cls:'text-[#9ece6a]', glow:'glow-green' },
+    SHORT: { txt:'SHORT ▼', cls:'text-[#f7768e]', glow:'glow-red'   },
+    FLAT:  { txt:'FLAT  —', cls:'text-[#4b5563]', glow:'glow-gray'  },
+  };
+  const c = CFG[d.signal_label] || CFG.FLAT;
+  const card = document.getElementById('sig-card');
+  card.className = `card ${c.glow} p-5 flex flex-col items-center justify-center text-center`;
+  const lbl  = document.getElementById('sig-lbl');
+  lbl.className = `sig-badge ${c.cls}`;
+  lbl.textContent = c.txt;
+  document.getElementById('sig-ts').textContent = d.timestamp;
+
+  document.getElementById('p-close').textContent = `$${d.close?.toFixed(4)}`;
+
+  const vwapDev = d.vwap_dev ?? 0;
+  const vwapEl  = document.getElementById('p-vwap');
+  vwapEl.textContent  = `$${d.vwap?.toFixed(4)} (${vwapDev >= 0 ? '+' : ''}${vwapDev.toFixed(2)}%)`;
+  vwapEl.className    = `font-bold ml-1 ${vwapDev < 0 ? 'text-[#9ece6a]' : 'text-[#f7768e]'}`;
+  document.getElementById('p-atr').textContent = `$${d.atr?.toFixed(4)}`;
+
+  // Gauges
+  const z = d.zscore ?? 0;
+  const gZ = document.getElementById('g-z');
+  gZ.textContent = z.toFixed(3);
+  gZ.className   = `font-bold text-lg ${z < -2 ? 'text-[#9ece6a]' : z > 2 ? 'text-[#f7768e]' : 'text-[#c0caf5]'}`;
+
+  document.getElementById('g-bb').textContent = d.bb_pct?.toFixed(3);
+
+  const vd = document.getElementById('g-vd');
+  vd.textContent = `${(d.vwap_dev ?? 0).toFixed(2)}%`;
+  vd.className   = `font-bold ${d.vwap_dev < 0 ? 'text-[#9ece6a]' : 'text-[#f7768e]'}`;
+
+  const rsiVal = d.rsi ?? 50;
+  const gRsi = document.getElementById('g-rsi');
+  gRsi.textContent = rsiVal.toFixed(1);
+  gRsi.className   = `font-bold ${rsiVal > 70 ? 'text-[#f7768e]' : rsiVal < 30 ? 'text-[#9ece6a]' : 'text-[#c0caf5]'}`;
+
+  const vol = d.vol_score ?? 0;
+  const gVol = document.getElementById('g-vol');
+  gVol.textContent = `${vol.toFixed(2)}×`;
+  gVol.className   = `font-bold ${vol >= 1.2 ? 'text-[#9ece6a]' : 'text-[#4b5563]'}`;
+
+  const adxVal = d.adx ?? 0;
+  const gAdx = document.getElementById('g-adx');
+  gAdx.textContent = adxVal.toFixed(1);
+  gAdx.className   = `font-bold ${adxVal < 25 ? 'text-[#9ece6a]' : adxVal < 35 ? 'text-[#e0af68]' : 'text-[#f7768e]'}`;
+
+  document.getElementById('g-tema').textContent = d.trend_ema ? `$${d.trend_ema.toFixed(4)}` : '—';
+}
+
+// ── Conditions Checklist ──────────────────────────────────────────────────────
+function renderConditions(d) {
+  const ok  = v => `<span class="cond-pass">✓</span> ${v}`;
+  const bad = v => `<span class="cond-fail">✗</span> <span class="text-[#4b5563]">${v}</span>`;
+  const row = (pass, label) => `<div class="${pass ? 'cond-pass' : 'cond-fail'}">${pass ? ok(label) : bad(label)}</div>`;
+
+  const z = d.zscore ?? 0, bb = d.bb_pct ?? 0.5, rsi = d.rsi ?? 50,
+        vd = d.vwap_dev ?? 0, vol = d.vol_score ?? 0, adx = d.adx ?? 0;
+
+  document.getElementById('cond-long').innerHTML = [
+    row(adx < 25,  `ADX < 25 (ranging)  (${adx.toFixed(1)})`),
+    row(z < -2.5,  `Z-Score < -2.5  (${z.toFixed(2)})`),
+    row(vd < 0,    `Price < VWAP  (dev: ${vd.toFixed(2)}%)`),
+    row(bb < 0.15, `%B < 0.15  (${bb.toFixed(3)})`),
+    row(rsi < 45,  `RSI < 45  (${rsi.toFixed(1)})`),
+    row(vol > 1.2, `Vol > 1.2×  (${vol.toFixed(2)}×)`),
+  ].join('');
+
+  document.getElementById('cond-short').innerHTML = [
+    row(adx < 25,  `ADX < 25 (ranging)  (${adx.toFixed(1)})`),
+    row(z > 2.5,   `Z-Score > +2.5  (${z.toFixed(2)})`),
+    row(vd > 0,    `Price > VWAP  (dev: ${vd.toFixed(2)}%)`),
+    row(bb > 0.85, `%B > 0.85  (${bb.toFixed(3)})`),
+    row(rsi > 55,  `RSI > 55  (${rsi.toFixed(1)})`),
+    row(vol > 1.2, `Vol > 1.2×  (${vol.toFixed(2)}×)`),
+  ].join('');
+}
+
+// ── Metrics Grid ──────────────────────────────────────────────────────────────
+const METRIC_CFG = [
+  { k:'total_return',       label:'Total Return',    color: v => v.startsWith('-') ? '#f7768e' : '#9ece6a' },
+  { k:'annualised_return',  label:'Ann. Return',     color: v => v.startsWith('-') ? '#f7768e' : '#9ece6a' },
+  { k:'sharpe_ratio',       label:'Sharpe',          color: v => +v > 1 ? '#9ece6a' : +v > 0.5 ? '#e0af68' : '#f7768e' },
+  { k:'sortino_ratio',      label:'Sortino',         color: v => +v > 1.5 ? '#9ece6a' : '#e0af68' },
+  { k:'max_drawdown',       label:'Max Drawdown',    color: _ => '#f7768e' },
+  { k:'calmar_ratio',       label:'Calmar',          color: v => +v > 1 ? '#9ece6a' : '#e0af68' },
+  { k:'win_rate',           label:'Win Rate',        color: v => parseFloat(v) > 50 ? '#9ece6a' : '#f7768e' },
+  { k:'profit_factor',      label:'Profit Factor',   color: v => v==='inf'||+v>1.5 ? '#9ece6a' : '#f7768e' },
+  { k:'total_trades',       label:'Trades',          color: _ => '#7aa2f7' },
+  { k:'annualised_vol',     label:'Ann. Vol',        color: _ => '#e0af68' },
+  { k:'avg_win_$',          label:'Avg Win',         color: _ => '#9ece6a' },
+  { k:'avg_loss_$',         label:'Avg Loss',        color: _ => '#f7768e' },
+];
+
+function renderMetrics(m) {
+  document.getElementById('metrics').innerHTML = METRIC_CFG
+    .filter(c => m[c.k] !== undefined)
+    .map(c => {
+      const v = String(m[c.k]);
+      return `<div class="card p-4">
+        <div class="text-[9px] text-[#333355] tracking-widest mb-1">${c.label.toUpperCase()}</div>
+        <div class="metric-val" style="color:${c.color(v)}">${v}</div>
+      </div>`;
+    }).join('');
+}
+
+// ── VIX pill ──────────────────────────────────────────────────────────────────
+function renderVix(d) {
+  if (!d.current_vix) return;
+  const high = d.current_vix > 25;
+  const pill = document.getElementById('vix-pill');
+  pill.classList.remove('hidden');
+  document.getElementById('vix-num').textContent  = d.current_vix;
+  document.getElementById('vix-num').className    = `font-bold ml-1 ${high ? 'text-[#f7768e]' : 'text-[#9ece6a]'}`;
+  document.getElementById('regime-txt').textContent = high ? '⛔ TRADING BLOCKED' : `✓ ${d.regime_blocked_pct}% days blocked`;
+  document.getElementById('regime-txt').className  = `ml-2 text-[11px] ${high ? 'text-[#f7768e]' : 'text-[#4b5563]'}`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  Charts
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ── Equity Curve ──────────────────────────────────────────────────────────────
+function renderEquityChart(eq) {
+  const initial = eq.data[0] ?? 100000;
+  const colors  = eq.data.map(v => v >= initial ? 'rgba(158,206,106,0.15)' : 'rgba(247,118,142,0.15)');
+  mkChart('eqChart', {
+    type: 'line',
+    data: {
+      labels: eq.labels,
+      datasets: [{
+        data: eq.data,
+        borderColor: ctx => {
+          const v = ctx.dataset.data[ctx.dataIndex];
+          return (v ?? initial) >= initial ? '#9ece6a' : '#f7768e';
+        },
+        segment: {
+          borderColor: ctx => ctx.p1.parsed.y >= initial ? '#9ece6a' : '#f7768e',
+        },
+        backgroundColor: 'rgba(122,162,247,0.04)',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        fill: true,
+        tension: 0,
+      }]
+    },
+    options: {
+      ...BASE,
+      plugins: {
+        ...BASE.plugins,
+        tooltip: {
+          ...BASE.plugins.tooltip,
+          callbacks: {
+            label: ctx => `$${ctx.raw.toLocaleString('en-US', {minimumFractionDigits:2})}`,
+          }
+        }
+      },
+      scales: {
+        ...BASE.scales,
+        y: {
+          ...BASE.scales.y,
+          ticks: {
+            ...BASE.scales.y.ticks,
+            callback: v => '$' + (v/1000).toFixed(0) + 'k',
+          }
+        }
+      }
+    }
+  });
+}
+
+// ── Price + VWAP + BB chart ───────────────────────────────────────────────────
+function renderPriceChart(c) {
+  // Sparse entry arrays → show only non-null as thick points on Close dataset
+  // We build a separate "entry" dataset for long & short using pointRadius array
+  const longPts  = c.long_entries.map((v,i) => v != null ? c.close[i] : null);
+  const shortPts = c.short_entries.map((v,i) => v != null ? c.close[i] : null);
+
+  mkChart('priceChart', {
+    type: 'line',
+    data: {
+      labels: c.labels,
+      datasets: [
+        // BB fill region (upper → lower)
+        {
+          label: 'BB Upper',
+          data: c.bb_upper,
+          borderColor: 'rgba(247,118,142,0.35)',
+          borderWidth: 0.8,
+          pointRadius: 0,
+          fill: '+1', // fill toward next dataset (BB Lower)
+          backgroundColor: 'rgba(100,100,160,0.07)',
+        },
+        {
+          label: 'BB Lower',
+          data: c.bb_lower,
+          borderColor: 'rgba(158,206,106,0.35)',
+          borderWidth: 0.8,
+          pointRadius: 0,
+          fill: false,
+        },
+        // BB midline (SMA-20, mean reversion target)
+        {
+          label: 'BB Mid',
+          data: c.bb_mid,
+          borderColor: 'rgba(122,162,247,0.4)',
+          borderWidth: 0.7,
+          borderDash: [3,3],
+          pointRadius: 0,
+          fill: false,
+        },
+        // Trend EMA-50 (macro trend anchor)
+        {
+          label: 'EMA-50',
+          data: c.trend_ema,
+          borderColor: '#e0af68',
+          borderWidth: 1.1,
+          borderDash: [6,3],
+          pointRadius: 0,
+          fill: false,
+        },
+        // VWAP
+        {
+          label: 'VWAP',
+          data: c.vwap,
+          borderColor: '#bb9af7',
+          borderWidth: 1.3,
+          borderDash: [5,3],
+          pointRadius: 0,
+          fill: false,
+        },
+        // Close
+        {
+          label: 'Close',
+          data: c.close,
+          borderColor: '#c0caf5',
+          borderWidth: 1.3,
+          pointRadius: 0,
+          fill: false,
+        },
+        // Long entry dots
+        {
+          label: '▲ Long',
+          data: longPts,
+          borderColor: '#9ece6a',
+          backgroundColor: '#9ece6a',
+          borderWidth: 0,
+          pointRadius: longPts.map(v => v != null ? 7 : 0),
+          pointStyle: 'triangle',
+          showLine: false,
+          fill: false,
+        },
+        // Short entry dots
+        {
+          label: '▼ Short',
+          data: shortPts,
+          borderColor: '#f7768e',
+          backgroundColor: '#f7768e',
+          borderWidth: 0,
+          pointRadius: shortPts.map(v => v != null ? 7 : 0),
+          pointStyle: 'triangle',
+          rotation: 180,
+          showLine: false,
+          fill: false,
+        },
+      ]
+    },
+    options: {
+      ...BASE,
+      plugins: {
+        ...BASE.plugins,
+        legend: {
+          display: true,
+          labels: {
+            color:'#4b5563', font:{size:9,family:'Courier New'},
+            boxWidth: 10, padding: 12,
+            filter: item => !['BB Upper','BB Lower','BB Mid'].includes(item.text),
+          }
+        }
+      }
+    }
+  });
+}
+
+// ── Z-Score Chart ─────────────────────────────────────────────────────────────
+function renderZChart(c) {
+  const n = c.labels.length;
+  const shade = c.zscore.map(v => {
+    if (v == null) return null;
+    return (v < -2 || v > 2) ? v : null;
+  });
+  mkChart('zChart', {
+    type: 'line',
+    data: {
+      labels: c.labels,
+      datasets: [
+        { data: Array(n).fill(2),  borderColor:'rgba(247,118,142,0.3)', borderWidth:0.8, borderDash:[5,4], pointRadius:0, fill:false },
+        { data: Array(n).fill(-2), borderColor:'rgba(158,206,106,0.3)', borderWidth:0.8, borderDash:[5,4], pointRadius:0, fill:false },
+        { data: Array(n).fill(0),  borderColor:'rgba(100,100,140,0.15)', borderWidth:0.6, pointRadius:0, fill:false },
+        {
+          label: 'Z-Score',
+          data: c.zscore,
+          borderColor: '#e0af68',
+          borderWidth: 1.3,
+          pointRadius: 0,
+          fill: false,
+          tension: 0,
+        },
+      ]
+    },
+    options: BASE,
+  });
+}
+
+// ── RSI Chart ─────────────────────────────────────────────────────────────────
+function renderRsiChart(c) {
+  const n = c.labels.length;
+  mkChart('rsiChart', {
+    type: 'line',
+    data: {
+      labels: c.labels,
+      datasets: [
+        { data: Array(n).fill(70), borderColor:'rgba(247,118,142,0.3)', borderWidth:0.8, borderDash:[5,4], pointRadius:0, fill:false },
+        { data: Array(n).fill(30), borderColor:'rgba(158,206,106,0.3)', borderWidth:0.8, borderDash:[5,4], pointRadius:0, fill:false },
+        { data: Array(n).fill(50), borderColor:'rgba(100,100,140,0.15)', borderWidth:0.5, pointRadius:0, fill:false },
+        {
+          label: 'RSI-14',
+          data: c.rsi,
+          borderColor: '#7dcfff',
+          borderWidth: 1.3,
+          pointRadius: 0,
+          fill: false,
+          tension: 0,
+        },
+      ]
+    },
+    options: {
+      ...BASE,
+      scales: {
+        ...BASE.scales,
+        y: { ...BASE.scales.y, min:0, max:100 }
+      }
+    }
+  });
+}
+
+// ── ADX Chart ─────────────────────────────────────────────────────────────────
+function renderAdxChart(c) {
+  const n = c.labels.length;
+  mkChart('adxChart', {
+    type: 'line',
+    data: {
+      labels: c.labels,
+      datasets: [
+        // Threshold line at 25
+        { data: Array(n).fill(25), borderColor:'rgba(247,118,142,0.4)', borderWidth:1, borderDash:[5,4], pointRadius:0, fill:false },
+        // Threshold line at 35 (strong trend)
+        { data: Array(n).fill(35), borderColor:'rgba(247,118,142,0.2)', borderWidth:0.7, borderDash:[3,4], pointRadius:0, fill:false },
+        {
+          label: 'ADX-14',
+          data: c.adx,
+          borderColor: '#7dcfff',
+          borderWidth: 1.3,
+          pointRadius: 0,
+          fill: {
+            target: 0,
+            above: 'rgba(247,118,142,0.08)',
+            below: 'rgba(158,206,106,0.08)',
+          },
+          tension: 0,
+        },
+      ]
+    },
+    options: {
+      ...BASE,
+      scales: {
+        ...BASE.scales,
+        y: { ...BASE.scales.y, min: 0, max: 60 }
+      },
+      plugins: {
+        ...BASE.plugins,
+        tooltip: {
+          ...BASE.plugins.tooltip,
+          callbacks: { label: ctx => `ADX: ${ctx.raw?.toFixed(1)} ${ctx.raw > 25 ? '⚠ TRENDING' : '✓ RANGING'}` }
+        }
+      }
+    }
+  });
+}
+
+// ── Trade Log ─────────────────────────────────────────────────────────────────
+function renderTrades(trades) {
+  const body     = document.getElementById('trade-body');
+  const noTrades = document.getElementById('no-trades');
+  const summary  = document.getElementById('trade-summary');
+
+  if (!trades.length) {
+    body.innerHTML = '';
+    noTrades.classList.remove('hidden');
+    summary.textContent = '';
+    return;
+  }
+  noTrades.classList.add('hidden');
+
+  const wins   = trades.filter(t => (t.pnl ?? 0) > 0).length;
+  const totalPnl = trades.reduce((s,t) => s + (t.pnl ?? 0), 0);
+  summary.textContent =
+    `${trades.length} trades · ${wins}W ${trades.length-wins}L · Total P&L: ${totalPnl >= 0 ? '+' : ''}$${totalPnl.toFixed(2)}`;
+  summary.className = `text-[11px] ${totalPnl >= 0 ? 'text-[#9ece6a]' : 'text-[#f7768e]'}`;
+
+  const TYPE_LABEL = {
+    'exit_long':'◀ Exit Long', 'exit_short':'◀ Exit Short',
+    'stop_long':'⛔ Stop Long', 'stop_short':'⛔ Stop Short',
+  };
+
+  body.innerHTML = trades.map(t => {
+    const pnl   = t.pnl ?? 0;
+    const pCls  = pnl >= 0 ? 'text-[#9ece6a] font-bold' : 'text-[#f7768e] font-bold';
+    const pStr  = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
+    const dCls  = t.direction === 'long' ? 'text-[#9ece6a]' : 'text-[#f7768e]';
+    return `<tr class="trade-row border-b border-[#0f0f20]">
+      <td class="py-1.5 pr-4 text-[#333355]">${t.ts}</td>
+      <td class="py-1.5 pr-4 text-[#c0caf5]">${TYPE_LABEL[t.type] || t.type}</td>
+      <td class="py-1.5 pr-4 ${dCls}">${t.direction}</td>
+      <td class="py-1.5 pr-4 text-right text-[#c0caf5]">$${t.entry?.toFixed(2) ?? '—'}</td>
+      <td class="py-1.5 pr-4 text-right text-[#c0caf5]">$${t.exit?.toFixed(2)  ?? '—'}</td>
+      <td class="py-1.5 pr-4 text-right text-[#4b5563]">${t.shares}</td>
+      <td class="py-1.5 text-right ${pCls}">${pStr}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  Tab switching
+// ═══════════════════════════════════════════════════════════════════════════════
+function switchTab(name, btn) {
+  ['analyze','compare','validate'].forEach(t => {
+    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== name);
+  });
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  COMPARE
+// ═══════════════════════════════════════════════════════════════════════════════
+let _cmpData = [];
+let _sortCol = 'sharpe', _sortAsc = false;
+
+async function runCompare() {
+  const symbols     = document.getElementById('cmp-syms').value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  const equity      = parseFloat(document.getElementById('cmp-eq').value)  || 100000;
+  const vixThresh   = parseFloat(document.getElementById('cmp-vix').value) || 25;
+
+  document.getElementById('cmp-btn').disabled = true;
+  document.getElementById('cmp-spin').classList.remove('hidden');
+  document.getElementById('cmp-txt').textContent = 'RUNNING…';
+  document.getElementById('cmp-err').classList.add('hidden');
+  document.getElementById('cmp-results').classList.add('hidden');
+  const prog = document.getElementById('cmp-prog');
+  prog.classList.remove('hidden');
+  // reset animation
+  const bar = prog.querySelector('.progress-bar');
+  bar.style.animation = 'none'; bar.offsetHeight; bar.style.animation = '';
+
+  try {
+    const res  = await fetch('/api/compare', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({symbols, equity, vix_threshold: vixThresh}),
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error);
+    _cmpData = json.data;
+    renderCompare();
+  } catch(e) {
+    document.getElementById('cmp-err-msg').textContent = e.message;
+    document.getElementById('cmp-err').classList.remove('hidden');
+  } finally {
+    document.getElementById('cmp-btn').disabled = false;
+    document.getElementById('cmp-spin').classList.add('hidden');
+    document.getElementById('cmp-txt').textContent = '⚖ RUN COMPARISON';
+    prog.classList.add('hidden');
+  }
+}
+
+function sortTable(col) {
+  if (_sortCol === col) _sortAsc = !_sortAsc;
+  else { _sortCol = col; _sortAsc = false; }
+  renderCompare();
+}
+
+function numVal(str) {
+  if (str == null) return -Infinity;
+  const v = parseFloat(String(str).replace(/[%$,]/g,''));
+  return isNaN(v) ? -Infinity : v;
+}
+
+function renderCompare() {
+  const data = [..._cmpData];
+  data.sort((a, b) => {
+    if (!a.ok && b.ok) return 1;
+    if (a.ok && !b.ok) return -1;
+    const av = numVal(a[_sortCol]), bv = numVal(b[_sortCol]);
+    return _sortAsc ? av - bv : bv - av;
+  });
+
+  const SIG = {LONG:'text-[#9ece6a]', SHORT:'text-[#f7768e]', FLAT:'text-[#4b5563]'};
+  const pct  = v => { const n=numVal(v); return n >= 0 ? `<span class="text-[#9ece6a]">${v}</span>` : `<span class="text-[#f7768e]">${v}</span>`; };
+  const shp  = v => { const n=numVal(v); return n>1?`<span class="text-[#9ece6a] font-bold">${v}</span>`:n>0?`<span class="text-[#e0af68]">${v}</span>`:`<span class="text-[#f7768e]">${v}</span>`; };
+  const pf   = v => { const n=numVal(v); return n>1.5?`<span class="text-[#9ece6a]">${v}</span>`:n>1?`<span class="text-[#e0af68]">${v}</span>`:`<span class="text-[#f7768e]">${v}</span>`; };
+  const wr   = v => { const n=numVal(v); return n>50?`<span class="text-[#9ece6a]">${v}</span>`:`<span class="text-[#f7768e]">${v}</span>`; };
+
+  document.getElementById('cmp-body').innerHTML = data.map(r => {
+    if (!r.ok) return `<tr class="cmp-row border-b border-[#0f0f20]">
+      <td class="py-2 pr-3 text-[#7aa2f7] font-bold">${r.symbol}</td>
+      <td colspan="11" class="py-2 text-[#f7768e] text-[11px]">⚠ ${r.error}</td>
+    </tr>`;
+
+    const movePct = r.price_chg_pct >= 0 ? `<span class="text-[#9ece6a]">+${r.price_chg_pct}%</span>`
+                                          : `<span class="text-[#f7768e]">${r.price_chg_pct}%</span>`;
+    const zCls = r.zscore < -2 ? 'text-[#9ece6a]' : r.zscore > 2 ? 'text-[#f7768e]' : 'text-[#c0caf5]';
+    return `<tr class="cmp-row border-b border-[#0f0f20]">
+      <td class="py-2 pr-3 text-[#7aa2f7] font-black">${r.symbol}</td>
+      <td class="py-2 pr-3 text-center">
+        <span class="font-bold ${SIG[r.signal_label]||'text-[#4b5563]'}">${r.signal_label}</span>
+      </td>
+      <td class="py-2 pr-3 text-right text-[#c0caf5]">$${r.close}</td>
+      <td class="py-2 pr-3 text-right">${movePct}</td>
+      <td class="py-2 pr-3 text-right">${pct(r.total_return)}</td>
+      <td class="py-2 pr-3 text-right">${shp(r.sharpe)}</td>
+      <td class="py-2 pr-3 text-right text-[#f7768e]">${r.max_dd}</td>
+      <td class="py-2 pr-3 text-right">${wr(r.win_rate)}</td>
+      <td class="py-2 pr-3 text-right">${pf(r.profit_factor)}</td>
+      <td class="py-2 pr-3 text-right text-[#7aa2f7]">${r.total_trades}</td>
+      <td class="py-2 pr-3 text-right ${zCls}">${r.zscore?.toFixed(3)}</td>
+      <td class="py-2 text-[#333355] text-[10px]">${r.data_start} → ${r.data_end}</td>
+    </tr>`;
+  }).join('');
+
+  // ── Sharpe bar chart ───────────────────────────────────────────────────────
+  const ok    = data.filter(r => r.ok);
+  const syms  = ok.map(r => r.symbol);
+  const sharpes = ok.map(r => numVal(r.sharpe));
+  const shColors = sharpes.map(v => v > 1 ? '#9ece6a' : v > 0 ? '#e0af68' : '#f7768e');
+
+  if (CH['sharpeChart']) CH['sharpeChart'].destroy();
+  CH['sharpeChart'] = new Chart(
+    document.getElementById('sharpeChart').getContext('2d'), {
+    type:'bar',
+    data: {
+      labels: syms,
+      datasets: [{
+        data: sharpes,
+        backgroundColor: shColors,
+        borderRadius: 3,
+      }]
+    },
+    options: {
+      ...BASE,
+      plugins: {...BASE.plugins, tooltip:{
+        ...BASE.plugins.tooltip,
+        callbacks:{label: ctx => `Sharpe: ${ctx.raw.toFixed(3)}`}
+      }},
+      scales:{
+        x:{ticks:{color:'#4b5563',font:{size:10,family:'Courier New'}},grid:{color:'#111128'}},
+        y:{ticks:{color:'#4b5563',font:{size:9}},grid:{color:'#111128'},position:'right'},
+      }
+    }
+  });
+
+  // ── Return comparison chart ────────────────────────────────────────────────
+  const stratRets  = ok.map(r => numVal(r.total_return));
+  const assetMoves = ok.map(r => r.price_chg_pct ?? 0);
+  if (CH['retChart']) CH['retChart'].destroy();
+  CH['retChart'] = new Chart(
+    document.getElementById('retChart').getContext('2d'), {
+    type:'bar',
+    data: {
+      labels: syms,
+      datasets: [
+        { label:'Strategy Return %',  data: stratRets,  backgroundColor:'rgba(122,162,247,0.7)', borderRadius:3 },
+        { label:'Asset Price Move %', data: assetMoves, backgroundColor:'rgba(187,154,247,0.4)', borderRadius:3 },
+      ]
+    },
+    options: {
+      ...BASE,
+      plugins:{
+        ...BASE.plugins,
+        legend:{display:true,labels:{color:'#4b5563',font:{size:9,family:'Courier New'},boxWidth:10}},
+      },
+      scales:{
+        x:{ticks:{color:'#4b5563',font:{size:10,family:'Courier New'}},grid:{color:'#111128'}},
+        y:{ticks:{color:'#4b5563',font:{size:9},callback:v=>v+'%'},grid:{color:'#111128'},position:'right'},
+      }
+    }
+  });
+
+  document.getElementById('cmp-results').classList.remove('hidden');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  VALIDATE
+// ═══════════════════════════════════════════════════════════════════════════════
+async function runValidate() {
+  const symbols = document.getElementById('val-syms').value
+    .split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+
+  document.getElementById('val-btn').disabled = true;
+  document.getElementById('val-spin').classList.remove('hidden');
+  document.getElementById('val-txt').textContent = 'FETCHING…';
+  document.getElementById('val-results').classList.add('hidden');
+
+  try {
+    const res  = await fetch('/api/validate', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({symbols}),
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error);
+    renderValidate(json.data);
+  } catch(e) {
+    alert('Validation error: ' + e.message);
+  } finally {
+    document.getElementById('val-btn').disabled = false;
+    document.getElementById('val-spin').classList.add('hidden');
+    document.getElementById('val-txt').textContent = '✓ VALIDATE DATA';
+  }
+}
+
+function renderValidate(rows) {
+  document.getElementById('val-body').innerHTML = rows.map(r => {
+    if (!r.ok) return `<tr class="border-b border-[#0f0f20]">
+      <td class="py-2 pr-4 text-[#7aa2f7] font-bold">${r.symbol}</td>
+      <td colspan="7" class="py-2 text-[#f7768e]">⚠ ${r.error}</td>
+    </tr>`;
+    return `<tr class="border-b border-[#0f0f20] hover:bg-[#111128]">
+      <td class="py-2 pr-4 text-[#7aa2f7] font-black">${r.symbol}</td>
+      <td class="py-2 pr-4 text-[#4b5563]">${r.timestamp}</td>
+      <td class="py-2 pr-4 text-right text-[#c0caf5]">$${r.open}</td>
+      <td class="py-2 pr-4 text-right text-[#9ece6a]">$${r.high}</td>
+      <td class="py-2 pr-4 text-right text-[#f7768e]">$${r.low}</td>
+      <td class="py-2 pr-4 text-right text-white font-bold">$${r.close}</td>
+      <td class="py-2 pr-4 text-right text-[#4b5563]">${r.volume?.toLocaleString()}</td>
+      <td class="py-2 text-[#9ece6a] text-[11px]">✓ Yahoo Finance</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('val-results').classList.remove('hidden');
+}
+</script>
+</body>
+</html>

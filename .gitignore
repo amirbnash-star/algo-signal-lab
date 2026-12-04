@@ -1,0 +1,9 @@
+__pycache__/
+.claude/settings.local.json
+.env
+.venv/
+*.log
+
+# local tool-call logs
+receipts/
+review-receipts/
